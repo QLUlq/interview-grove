@@ -3,6 +3,8 @@ import { mountSummary, summaryText } from './session-summary.js';
 import { coverageHTML, coverageText, materialRefsHTML, projectGuideHTML, projectOutlineHTML, projectOutlineText } from './plan-view.js';
 import {canResumeTimedSession} from './plan.js';
 import { escapeHTML as escape } from './html.js';
+import { mountProjectBanks } from './project-banks.js';
+import { mountReference, referenceText } from './reference.js';
 
 export function reviewTurns(session, topic) {
   let index = 0;
@@ -68,6 +70,16 @@ export function renderReview(main, s, topic, { date, save, toast, owner = 'guest
     main.querySelector(`#review-turn-${t.index} .question-panel`).insertAdjacentHTML('beforeend',projectGuideHTML(s,planned)+materialRefsHTML(s,t.node));
   });
   mountSummary(summarySection.querySelector('[data-summary-body]'),s,{owner,save,onBusy,onTaskReady});
+  if(s.completedAt&&s.version===2&&modelStatusAvailable(s))turns.forEach(t=>{
+    const section=document.createElement('section');section.className='reference-panel';section.setAttribute('aria-label',`第${t.index+1}题参考答案与讲解`);
+    section.innerHTML='<h3>参考答案与讲解</h3><div data-reference-body></div>';
+    main.querySelector(`#review-turn-${t.index} .answer-panel`).after(section);
+    mountReference(section.querySelector('[data-reference-body]'),s,t.index,{owner,save,onBusy});
+  });
+  if(s.projectBankId&&owner!=='guest'){
+    const bankHost=document.createElement('section');main.append(bankHost);
+    mountProjectBanks(bankHost,{id:s.projectBankId,compact:true,getOwner:()=>owner,toast});
+  }
   main.querySelectorAll('.answer-panel').forEach((panel, index) => {
     const button = document.createElement('button'); button.className = 'text-button branch-answer'; button.dataset.branch = index; button.textContent = '修改这段回答，从这里继续 ↗'; panel.append(button);
   });
@@ -92,7 +104,7 @@ export function renderReview(main, s, topic, { date, save, toast, owner = 'guest
   main.querySelector('#download-report').addEventListener('click', () => {
     const text = `面向 · ${topic.name}\n${date(s.startedAt)}\n\n` + (s.academic?`报考专业：${s.academic.major}\n复试范围：${s.anchor}\n限定内容：${s.academic.scope||'所选预设范围'}\n\n`:'') + projectOutlineText(s) + coverageText(s) + (summaryText(s.summary) || (s.summaryError ? `整轮复盘暂未生成：${s.summaryError}\n\n` : '整轮复盘尚未生成；以下保留完整逐题记录\n\n')) + turns.map(t => {
       const c = s.coaching?.[t.index];
-      return `第${t.index + 1}题：${t.question}\n为什么问：${t.reason}\n原回答：${t.answer}\n${c ? `值得保留：${c.strengths.map(x => x.text).join('；')}\n改进建议：${c.improvements.map(x => x.text).join('；')}\n表达示范：${c.rewrite}\n待补充：${c.missing.join('；')}\n下一步：${c.nextStep}` : '尚未生成详细建议'}`;
+      return `第${t.index + 1}题：${t.question}\n为什么问：${t.reason}\n原回答：${t.answer}\n${referenceText(s.references?.[t.index],s)}\n${c ? `值得保留：${c.strengths.map(x => x.text).join('；')}\n改进建议：${c.improvements.map(x => x.text).join('；')}\n表达示范：${c.rewrite}\n待补充：${c.missing.join('；')}\n下一步：${c.nextStep}` : '尚未生成详细建议'}`;
     }).join('\n\n——\n\n');
     const url = URL.createObjectURL(new Blob(['\ufeff', text], { type: 'text/plain;charset=utf-8' })), a = document.createElement('a'); a.href = url; a.download = `面向-${topic.name}-复盘.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast('复盘已下载');
   });

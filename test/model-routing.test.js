@@ -12,6 +12,23 @@ const quota=()=>Response.json({error:{code:'AllocationQuota.FreeTierOnly',messag
 const messages=[{role:'user',content:'Return JSON.'}];
 const decision={action:'followup',question:'可以解释一个具体的处理环节吗？',reason:'了解实现过程',evidence:[]};
 
+test('supported fast Aliyun models disable thinking for structured calls, including after a quota switch',async()=>{
+  for(const candidate of ['qwen-plus','qwen-flash','qwen3.5-flash','qwen3.5-122b-a10b']) {
+  const base={...config(),fallbackModels:[candidate]};
+  await requestModelJSON(beginModelRequest(base),messages,async(_,options)=>{
+    const body=JSON.parse(options.body);
+    if(body.model===base.model)return quota();
+    assert.equal(body.model,candidate);assert.equal(body.enable_thinking,false);
+    return reply({ok:true});
+  },v=>v);
+  assert.equal(routingStatus(base).model,candidate);
+  const thirdParty={...base,model:candidate,base:'https://example.invalid',fallbackModels:[]};
+  await requestModelJSON(beginModelRequest(thirdParty),messages,async(_,options)=>{
+    assert.equal(JSON.parse(options.body).enable_thinking,undefined);return reply({ok:true});
+  },v=>v);
+  }
+});
+
 test('quota exhaustion switches once and later requests skip the exhausted model',async()=>{
   const base=config(), calls=[];
   const fetcher=async(_,options)=>{

@@ -4,7 +4,7 @@ export function branchSession(source, index, nodes) {
   if (!Number.isInteger(index) || index<0 || index>=source.turns.length) throw new Error('请选择已回答的一题');
   const next=structuredClone(source), selected=source.turns[index];
   next.id=crypto.randomUUID(); next.parentId=source.id; next.rootId=source.rootId||source.id; next.branchAt=index; next.startedAt=Date.now(); next.completedAt=null; delete next.finishReason; delete next.coaching; delete next.summary; delete next.summaryError;
-  delete next.practiceTask; delete next.practiceDrafts;
+  delete next.references; delete next.referenceErrors; delete next.practiceTask; delete next.practiceDrafts;
   let users=0, cut=source.messages.findIndex(m=>m.role==='user' && users++===index);
   if(cut<0) throw new Error('原记录的回答不完整，无法创建分支');
   next.messages=structuredClone(source.messages.slice(0,cut)); next.turns=structuredClone(source.turns.slice(0,index)); next.decisions=structuredClone((source.decisions||[]).filter(d=>d.answerIndex<index));

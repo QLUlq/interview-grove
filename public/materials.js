@@ -25,6 +25,7 @@ export function setupMaterials({toast}) {
       const result=await api('/api/materials',payload);reportModelUsage(result);material=result.material;
       const c=material.coverage;
       status.textContent=kind==='project'?`已读 ${c.included} / ${c.readable} 个可读文件，${c.clipped} 个使用片段，${c.excluded} 个已过滤${c.omitted?`，${c.omitted} 个未读`:''}。识别 ${material.sections.length} 个考察项`:`已识别 ${material.sections.length} 项经历与技能，请核对识别内容`;
+      if(c.modelAdapted)status.textContent+=`。为适配当前模型输入上限，源码由 ${c.originalCharacters} 字符缩为 ${c.modelCharacters} 字符，文件数量保留，省略部分未完整读取；需要更深入时建议限定模块读取。`;
       preview.innerHTML=`<details open><summary>查看已读内容与考察点</summary><p>${escape(material.summary)}</p><ul>${material.sections.map(s=>`<li><strong>${escape(s.title)}</strong><p>${escape(s.detail)}</p><small>${s.refs.map(r=>escape(material.sources.find(f=>f.id===r.sourceId)?.path)).join(' · ')}</small></li>`).join('')}</ul><p class="field-note">${kind==='project'?'主问题从项目功能和实现流程展开，代码片段作为核对依据按需查看。片段省略和未读取的文件不代表已经完整审阅。':'图片识别可能有误，请在下方补充里纠正经历归属或识别错误；原图片不会保存。'}</p></details>`;
       toast('材料已读取，请确认范围后开始练习');
     }catch(error){status.textContent=error.name==='TimeoutError'?'材料读取超时，文件已保留，可以重试':error.message;}

@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import {validMaterial,validPlan} from './public/plan.js';
 import {validAcademic} from './public/academic.js';
 import {validStudy} from './public/study.js';
+import {validReference} from './public/reference-schema.js';
 const derive = promisify(scrypt);
 const hash = s => createHash('sha256').update(s).digest('hex');
 export const technicalTopics = ['Redis', 'MySQL', 'Java', 'Python', 'Node.js', 'React', 'Docker', 'Linux', 'TCP', 'Raft', '缓存', '幂等', '并发', '事务', '数据库', '网络', '机器学习', '算法', '竞赛', '测试'];
@@ -70,6 +71,10 @@ export class Store {
     for (const s of records) if (s.summary) {
       const item = value => value && Number.isInteger(value.answerIndex) && typeof value.text === 'string' && value.text.length<=350 && typeof value.quote === 'string' && value.quote.length<=500 && value.quote.trim() && s.turns[value.answerIndex]?.text.includes(value.quote);
       if (s.summary.version!==1 || !Array.isArray(s.summary.covered) || !Array.isArray(s.summary.unverified) || s.summary.covered.length>3 || s.summary.unverified.length>3 || ![...s.summary.covered,...s.summary.unverified,s.summary.nextStep].every(item)) throw new Error('整轮复盘格式不符合要求');
+    }
+    for(const s of records) {
+      if(s.references&&(typeof s.references!=='object'||Array.isArray(s.references)||Object.entries(s.references).some(([index,r])=>!/^\d+$/.test(index)||Number(index)>=s.turns.length||!validReference(r,s))))throw new Error('参考讲解或出处格式不符合要求');
+      if(s.referenceErrors&&(typeof s.referenceErrors!=='object'||Array.isArray(s.referenceErrors)||Object.entries(s.referenceErrors).some(([index,error])=>!/^\d+$/.test(index)||Number(index)>=s.turns.length||typeof error!=='string'||error.length>1000)))throw new Error('参考讲解状态格式不符合要求');
     }
     const result = this.db.prepare('UPDATE users SET records=?,revision=revision+1 WHERE id=? AND revision=?').run(JSON.stringify(records),user.id,revision);
     return result.changes ? revision+1 : null;

@@ -11,6 +11,8 @@ import { recordTrack } from './study.js';
 import { mountAcademicPractice } from './academic-practice.js';
 import { mountVoiceInput } from './voice-input.js';
 import { escapeHTML as escape } from './html.js';
+import { mountProjectBanks } from './project-banks.js';
+import { createBankNotifications } from './bank-notifications.js';
 
 const icons = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -34,6 +36,7 @@ let submitting = false, preparing = false;
 let analysing = 0, switchingAccount = false;
 let sessions = [];
 let activeId = null;
+let bankNotifications=null,selectedProjectBank=null;
 let practiceSelection = null, practiceResultId = null;
 let historyTrack='job',methodTrack='job',studyDrillId=null;
 let storageAvailable = true;
@@ -52,11 +55,14 @@ const account = createAccount({ getRecords: () => sessions, onState(user, record
   if (user) sessions = records;
   else { try { sessions = JSON.parse(localStorage.getItem(storageKey) || '[]'); } catch { sessions = []; } }
   activeId = null;
+  selectedProjectBank=null;bankNotifications?.reset(user?.name);
   practiceSelection = null; practiceResultId = null; studyDrillId=null;
   document.querySelector('#profile-name').textContent = user ? user.name : '访客练习空间';
   document.querySelector('#account-actions').innerHTML = user ? `<span class="account-name">${escape(user.name)}</span><button class="text-button" data-logout>退出</button>` : '<button class="secondary-button" data-login>登录 / 注册</button>';
   document.querySelector('#history-count').textContent = sessions.length;
 }, onStatus: text => { document.querySelector('#save-status').textContent = text; if(text.startsWith('保存失败'))toast('账号保存失败。请在练习方法页重试保存，或先下载记录备份。'); } });
+const bankNotice=document.createElement('section');bankNotice.className='bank-ready-notice';bankNotice.hidden=true;bankNotice.setAttribute('role','status');bankNotice.setAttribute('aria-live','polite');main.before(bankNotice);
+bankNotifications=createBankNotifications(bankNotice,{getOwner:()=>account.user?.name,onOpen:id=>{if(submitting||preparing||switchingAccount){toast('当前请求仍在处理，完成后再查看题库');return false;}selectedProjectBank=id;methodTrack='job';navigate('method');document.querySelector('#my-project-banks')?.scrollIntoView({block:'start'});}});
 function save() {
   if (account.user) account.save();
   else try { localStorage.setItem(storageKey, JSON.stringify(sessions)); } catch { storageAvailable = false; toast('浏览器无法保存记录，本次内容仅在当前页面有效。'); }
@@ -114,6 +120,8 @@ function renderMethod() {
   const taskCard = t => `<article class="personal-task"><div class="task-content"><span class="eyebrow">${escape(t.reason)} · ${escape(sessionTitle(t.session)||topics[t.session.topic].name)} · 第 ${t.index+1} 答</span><h3>${escape(t.question)}</h3><p class="task-goal">这次只练：${escape(t.goal)}</p><details><summary>为什么安排这题</summary><p class="practice-quote">${escape(t.answer)}</p><small>以上是你当时的原回答；建议只是复查线索。</small></details><div class="report-actions"><button class="${t.attempts.length?'secondary':'primary'}-button" data-practice-session="${escape(t.session.id)}" data-practice-index="${t.index}">${t.attempts.length?'再练这一题':'重答这一题'} ↗</button><button class="text-button" data-task-review="${escape(t.session.id)}" data-task-index="${t.index}">查看来源</button>${t.attempts.length?`<button class="text-button" data-practice-result="${escape(t.attempts[0].id)}">查看上次重答</button>`:''}</div></div></article>`;
   main.innerHTML = `<section class="intro"><div><span class="eyebrow">YOUR PERSONAL PRACTICE</span><h1>把上次没讲清的，再讲一次</h1><p>只使用 ${escape(account.user.name)} 的记录。先选一道题，按一个目标重答，再对照原回答。</p></div></section><section class="practice-overview"><div><strong>${pending.length}</strong><span>道待练问题</span></div><div><strong>${done.length+orphanAttempts.length}</strong><span>道已经重答</span></div><p>重答代表完成一次练习，不代表已掌握。建议来自复盘；没有分析时，从原回答自查开始。</p></section><div id="practice-workspace"></div><div class="section-heading"><h2>待练问题</h2><span class="muted">一次只练一题，不开启整轮面试</span></div><div class="personal-tasks">${pending.map(taskCard).join('') || `<section class="evidence-card"><h3>${done.length?'这批问题已经重答过了':'还没有可整理的问题'}</h3><p>${done.length?'可以展开下方已重答记录再练；AI 建议需要你核对。':'先完成一段回答，或导入访客记录；无需先生成 AI 分析也能开始自查。'}</p><button class="text-button" data-navigate="history">查看面试记录 ↗</button></section>`}</div>${done.length||orphanAttempts.length?`<details class="practice-done"><summary>已重答的问题（${done.length+orphanAttempts.length}）</summary><div class="personal-tasks">${done.map(taskCard).join('')}${orphanAttempts.map(s=>`<article class="personal-task"><div class="task-content"><h3>${escape(s.practiceTask.goal)}</h3><p>来源记录已删除或调整，本次重答仍保留。</p><button class="secondary-button" data-practice-result="${escape(s.id)}">查看保留的重答 ↗</button></div></article>`).join('')}</div></details>`:''}<details class="practice-settings"><summary>数据保存与经验共享</summary><section class="sharing-settings"><h3>自愿分享通用提问线索</h3><p>仅汇总固定技术标签和复查方向，至少3个参与账号出现同类线索才用于其他用户的相关追问。简历、代码、原话与身份不会共享；不会训练模型参数。</p><label class="sharing-choice"><input type="checkbox" id="sharing-optin" ${account.user.shared?'checked':''}>参与去身份化经验汇总</label></section><div class="report-actions"><button class="secondary-button" data-backup>下载我的记录备份</button><button class="text-button" id="import-guest">导入本浏览器访客记录</button><button class="text-button" id="retry-save">重试保存</button></div></details>`;
   mountMethodTabs();renderPracticeWorkspace(main.querySelector('#practice-workspace'),selected,result);
+  const banksHost=document.createElement('div');banksHost.id='my-project-banks';main.querySelector('.practice-overview').after(banksHost);
+  mountProjectBanks(banksHost,{getOwner:()=>account.user?.name,toast,id:selectedProjectBank,onStart:s=>{sessions.unshift(s);activeId=s.id;historyTrack='job';save();navigate('session');}});
   document.querySelector('#sharing-optin').addEventListener('change', async event => { const el=event.target; el.disabled=true; try { await account.share(el.checked); toast(el.checked?'已参与通用经验汇总':'已退出经验汇总'); } catch(error) { el.checked=!el.checked;toast(error.message); } finally { el.disabled=false; } });
   document.querySelector('#retry-save').addEventListener('click', () => account.flush().then(()=>toast('记录已保存')).catch(error=>toast(error.message)));
   document.querySelector('#import-guest').addEventListener('click', () => { if(!confirm('将本浏览器访客记录复制到当前账号？请确认这些记录属于你。'))return; try {const guest=JSON.parse(localStorage.getItem(storageKey)||'[]');sessions=[...sessions,...guest.filter(g=>!sessions.some(s=>s.id===g.id))];save();renderMethod();toast('访客记录已复制，原访客记录仍保留');}catch{toast('访客记录读取失败');} });
@@ -149,6 +157,7 @@ function renderSession() {
   main.innerHTML = `<div class="session-heading"><div><span class="eyebrow">${s.plan ? 'YOUR MATERIAL, YOUR PRACTICE' : 'ONE QUESTION AT A TIME'}</span><h1>${topic.name}${s.parentId ? ' · 回答分支' : ''}</h1><p class="muted">${s.plan ? `基于已读材料安排 ${s.plan.nodes.length} 个考察点，约 ${s.plan.minutes} 分钟（不强制计时），最多 ${s.plan.maxAnswers} 次回答。${s.plan.scope==='module'?`范围：${escape(s.plan.module)}。`:''}` : s.academic ? `${escape(s.anchor)}${s.academic.scope?` · 限定：${escape(s.academic.scope)}`:''}。5个专业考察点，最多12次回答。` : '聚焦这段经历，一次说清一个问题。'}${s.parentId ? ' 原对话保留，修改后的回答将在这里继续。' : ''}</p></div><div class="session-controls"><button class="text-button" data-review>回看与修改</button><button class="secondary-button" id="end-session">结束并复盘</button></div></div>
   <div class="session-layout"><section class="conversation" aria-label="面试对话"><div class="conversation-header"><div class="interviewer-avatar">${icon('leaf')}</div><div><strong>面向 · 练习面试官</strong><small>围绕一个目标，慢慢深入</small></div><span class="rule-badge">规则演示</span></div><div class="messages" id="messages" role="log" aria-live="polite">${s.messages.map(m => `<article class="message ${m.role}"><div class="message-label">${m.role === 'user' ? '你的回答' : '面向'}</div><div class="bubble">${escape(m.text)}</div></article>`).join('')}${projectGuideHTML(s,topic.nodes[s.current])}${materialRefsHTML(s,topic.nodes[s.current])}</div><form class="composer" id="answer-form"><label for="answer" class="field-note">你的回答</label><textarea id="answer" rows="3" maxlength="5000" placeholder="像面对一位耐心的面试官，说说你的思路……" required></textarea><div class="composer-bottom"><small>Ctrl / ⌘ + Enter 发送 · 也可以输入“跳过”</small><button class="primary-button" type="submit">发送回答 <span>↑</span></button></div><p id="answer-error" class="field-note" role="alert"></p></form></section>
   <aside class="session-aside"><section><h3>${s.plan ? '本轮材料考察计划' : '这一轮的路线'}</h3><div class="progress-items">${topic.nodes.map((n,i) => `<div class="progress-item ${i === s.current ? 'current' : i < s.current ? 'done' : ''}" ${i === s.current ? 'aria-current="step"' : ''}><span class="progress-dot">${i < s.current ? '✓' : i+1}</span>${escape(n.label)}</div>`).join('')}</div><div class="progress-line"><div style="width:${s.current / topic.nodes.length * 100}%"></div></div><p>已完成 ${s.current} / ${topic.nodes.length} 个方向</p></section><section><h3>给自己一点空间</h3><p>可以停下来想一想。<br>遇到不熟悉的问题，坦诚说明也是一种表达。</p></section>${s.plan ? `<section><h3>出题依据</h3><p>${escape(s.material.summary)}</p><p>${s.material.kind==='project'?`已读 ${s.material.coverage.included} / ${s.material.coverage.readable} 个可读文件；${s.material.coverage.clipped} 个按片段读取。`:'根据你核对后的简历识别内容提问。'}</p></section>` : ''}${s.project ? `<section><h3>${s.academic?'复试补充':s.plan?'你的补充':'你的项目备忘'}</h3><p>${escape(s.project)}</p></section>` : ''}</aside></div>`;
+  if(s.plan?.maxDepth)main.querySelector('.session-heading .muted').append(document.createTextNode(` 当前最多第${s.plan.maxDepth}层，实际深入仍取决于回答与剩余题量。`));
   const messages = document.querySelector('#messages'); messages.scrollTop = messages.scrollHeight;
   const answer = document.querySelector('#answer');
   answer.addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) { event.preventDefault(); document.querySelector('#answer-form').requestSubmit(); } });
@@ -208,6 +217,10 @@ function updateSetup() {
   document.querySelector('#academic-scope').required = mode === 'academic' && document.querySelector('#academic-range').value === 'custom';
   document.querySelector('#job-track').hidden=mode!=='job';
   document.querySelector('#project-options').hidden=!projectMode;
+  document.querySelector('#project-bank-options').hidden=!projectMode;
+  document.querySelector('#save-project-bank').disabled=!account.user;
+  document.querySelector('#project-max-depth').disabled=!account.user||!document.querySelector('#save-project-bank').checked;
+  document.querySelector('#project-bank-login-note').textContent=account.user?'题库保存在本机 data/project-banks 下，按当前账号隔离，不会写入上传的源码目录。':'访客仍可按原流程面试；登录后才会创建和管理私人题库。';
   document.querySelector('#module-field').hidden=document.querySelector('#project-scope').value!=='module';
   document.querySelector('#responsible-module').required=projectMode&&document.querySelector('#project-scope').value==='module';
   document.querySelector('#duration-field').hidden=mode!=='job';
@@ -229,16 +242,19 @@ function updateSetup() {
   if (!available) runtime.value = 'demo'; else if(mode==='job')runtime.value='ai';
   updateRuntimeNote();
 }
+function setupSubmitLabel(){return '准备好了，开始面试 ↗';}
 function updateRuntimeNote() {
   const ai = document.querySelector('#runtime').value === 'ai';
   const job=document.querySelector('#topic').value==='job';
   document.querySelector('#setup-note').textContent = job?(modelStatus.configured?'先读取并核对材料；项目练习从用途、功能到实现逐层展开。预计时长只用于安排题量，不会因查资料或离开页面而自动结束。':'项目与简历练习需要配置模型服务后使用。'):ai?'按报考专业和科目范围安排5个专业考察点，从基础到应用，最多12次回答；不强制计时。':'规则体验提供预设科目的5道基础问题，不调用模型；自定义或限定章节请使用AI面试。';
   document.querySelector('.privacy-note span:last-child').textContent = `${account.user ? '记录保存到当前本机账号。' : '访客记录仅在当前浏览器保存。'}${ai ? '材料、补充和回答会发送给模型服务。' : '规则对话不发送给模型。'}`;
   document.querySelector('#extract-materials').disabled = !modelStatus.configured;
+  if(!preparing)document.querySelector('#setup-form button[type=submit]').textContent=setupSubmitLabel();
 }
 const materials = setupMaterials({toast});
 document.querySelector('#runtime').addEventListener('change', updateRuntimeNote);
 document.querySelector('#academic-range').addEventListener('change', updateSetup);
+document.querySelector('#save-project-bank').addEventListener('change',()=>{document.querySelector('#project-max-depth').disabled=!account.user||!document.querySelector('#save-project-bank').checked;updateRuntimeNote();});
 function openSetup(topic) { document.querySelector('#topic').value = topic==='academic'?'academic':'job'; document.querySelector('#anchor').value = ''; document.querySelector('#setup-error').textContent=''; document.querySelector('#runtime').value = modelStatus.configured ? 'ai' : 'demo'; materials.reset(); updateSetup(); dialog.showModal(); }
 document.querySelector('#topic').addEventListener('change', () => { document.querySelector('#anchor').value = ''; updateSetup(); });
 document.querySelectorAll('input[name=practice]').forEach(el=>el.addEventListener('change',()=>{materials.reset();updateSetup();}));
@@ -284,15 +300,16 @@ document.querySelector('#setup-form').addEventListener('submit', async event => 
   try {
     let s;
     if(topic==='job') {
-      const response=await fetch('/api/interview/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner:account.user?.name||'guest',material:materials.material,track,scope:track==='project'?document.querySelector('#project-scope').value:'whole',module:track==='project'&&document.querySelector('#project-scope').value==='module'?document.querySelector('#responsible-module').value.trim():'',minutes:Number(document.querySelector('#duration').value),supplement:document.querySelector('#project').value.trim(),anchor:track==='resume'?document.querySelector('#anchor').value.trim():''}),signal:AbortSignal.timeout(55000)});
-      const data=await response.json();if(response.ok)reportModelUsage(data);if(!response.ok)throw new Error(data.error||'问题规划未完成');s=data.session;
+      const response=await fetch('/api/interview/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner:account.user?.name||'guest',material:materials.material,track,saveProjectBank:track==='project'&&!!account.user&&document.querySelector('#save-project-bank').checked,maxDepth:Number(document.querySelector('#project-max-depth').value),scope:track==='project'?document.querySelector('#project-scope').value:'whole',module:track==='project'&&document.querySelector('#project-scope').value==='module'?document.querySelector('#responsible-module').value.trim():'',minutes:Number(document.querySelector('#duration').value),supplement:document.querySelector('#project').value.trim(),anchor:track==='resume'?document.querySelector('#anchor').value.trim():''}),signal:AbortSignal.timeout(55000)});
+      const data=await response.json();if(response.ok)reportModelUsage(data);if(!response.ok)throw new Error(data.error||'问题规划未完成');
+      s=data.session;
     } else {
       const response=await fetch('/api/interview/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner:account.user?.name||'guest',track:'academic',runtime:document.querySelector('#runtime').value,academic:{major:document.querySelector('#academic-major').value.trim(),range:document.querySelector('#academic-range').value,scope:document.querySelector('#academic-scope').value.trim()},supplement:document.querySelector('#project').value.trim()}),signal:AbortSignal.timeout(55000)});
       const data=await response.json();if(response.ok)reportModelUsage(data);if(!response.ok)throw new Error(data.error||'专业问题安排未完成');s=data.session;
     }
     sessions.unshift(s);activeId=s.id;historyTrack=recordTrack(s);save();dialog.close();document.querySelector('#project').value='';navigate('session');document.querySelector('#answer')?.focus();
   }catch(cause){error.textContent=cause.name==='TimeoutError'?'问题规划超时，材料已保留，可以重试':cause.message;}
-  finally{preparing=false;controls.forEach(([el,disabled])=>el.disabled=disabled);button.textContent='准备好了，开始面试 ↗';}
+  finally{preparing=false;controls.forEach(([el,disabled])=>el.disabled=disabled);button.textContent=setupSubmitLabel();}
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
 document.querySelector('#close-account').addEventListener('click',()=>document.querySelector('#account-dialog').close());

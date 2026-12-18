@@ -56,6 +56,7 @@ export function validMaterial(m) {
   return m.sections.every(s=>s&&typeof s.id==='string'&&typeof s.title==='string'&&s.title.length<=80&&typeof s.detail==='string'&&s.detail.length<=1200&&Array.isArray(s.refs)&&s.refs.length>0&&s.refs.length<=3&&s.refs.every(r=>r&&typeof r.quote==='string'&&r.quote.trim()&&r.quote.length<=400&&m.sources.find(f=>f.id===r.sourceId)?.text.includes(r.quote)))&&new Set(m.sections.map(s=>s.id)).size===m.sections.length;
 }
 export function validPlan(p,m) {
+  if(p?.maxDepth!==undefined&&![1,2,3].includes(p.maxDepth))return false;
   const budget=interviewBudgets[p?.minutes];
   if(!budget||p.version!==1||!['project','resume'].includes(p.track)||p.track!==m?.kind||!['whole','module'].includes(p.scope)||typeof p.module!=='string'||p.module.length>200||!Array.isArray(p.nodes)||p.nodes.length!==budget.main||p.maxAnswers!==budget.main+budget.extra||!Array.isArray(p.deferred)||p.deferred.length>12)return false;
   const ids=new Set(m.sections.map(s=>s.id));
